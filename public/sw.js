@@ -1,4 +1,4 @@
-// ZeroClaw Web Chat - Service Worker
+// Claw Agent - Service Worker
 // PWA 支持，缓存静态资源
 
 const CACHE_NAME = 'claw-agent-v2';

@@ -1,4 +1,4 @@
-// ZeroClaw Web Chat - 主应用逻辑
+// Claw Agent - 主应用逻辑
 // 基于 companion-app 设计重构
 
 // 与后端 lib/database.js 的 IMAGE_PLACEHOLDER 保持一致：

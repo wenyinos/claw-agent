@@ -90,12 +90,12 @@ startRateLimiterCleanup();
 
 // 启动服务器
 server.listen(PORT, '0.0.0.0', () => {
-  log('info', '🚀 ZeroClaw Web Chat 已启动');
+  log('info', '🚀 Claw Agent 已启动');
   log('info', `📍 访问地址: http://localhost:${PORT}`);
   log('info', `🔗 Gateway: ${GATEWAY_URL} (后端: ${AI_BACKEND})`);
   log('info', `🔑 访问密钥: 已启用 (环境变量 ACCESS_KEY)`);
   log('info', `📝 日志文件: ${LOG_FILE}`);
-  log('info', '© ZeroClaw - AI Assistant Web Interface');
+  log('info', '© Claw Agent - AI Assistant Web Interface');
 });
 
 // 优雅关闭

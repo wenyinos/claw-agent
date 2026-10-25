@@ -1,7 +1,7 @@
 {
-  "name": "zeroclaw-web-chat",
+  "name": "claw-agent",
   "version": "2.2.2",
-  "description": "ZeroClaw Web Chat - Bootstrap + Node.js",
+  "description": "Claw Agent - Bootstrap + Node.js",
   "main": "server.js",
   "type": "module",
   "scripts": {
