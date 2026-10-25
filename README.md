@@ -2,7 +2,16 @@
 
 English | [中文](./README.zh-CN.md)
 
-Claw Agent is a lightweight web chat interface for ZeroClaw AI Gateway (Bootstrap 5 + Node.js).
+Claw Agent is a lightweight web chat interface for ZeroClaw and PicoClaw AI Gateways (Bootstrap 5 + Node.js).
+
+## 2.3.0
+
+- Removed the built-in memory tab, pinned-memory injection, and automatic memory extraction.
+- Reference documents are now a standalone **Documents** tab.
+- `/api/config` no longer returns the gateway token.
+- Existing memory records in `data/chat.db` are retained but are no longer shown or injected.
+
+See [CHANGELOG.md](CHANGELOG.md).
 
 ## Quick Start
 
@@ -58,7 +67,6 @@ See `.env.example` for all available configuration options.
 - **@mention trigger**: Type `@coder` or `@writer` to target specific assistant
 - **All reply mode**: Send without @mention, all assistants reply **simultaneously**
 - **Assistant settings**: form-based editing of name, avatar, color, system prompt and triggers (required-field and duplicate-name validation, triggers get an `@` prefix added and are de-duplicated) — each assistant answers in its own persona
-- Pinned memories are injected into group replies as well, consistent with direct chat
 - **Session management**: same as direct chat — create, switch, resume, export, delete
 - Timeout guard: an assistant that stays silent for 90s is marked as timed out
 
@@ -73,7 +81,7 @@ See `.env.example` for all available configuration options.
 ### SQLite Database Storage
 
 - All messages stored in `data/chat.db` (sql.js / WASM)
-- Separate tables for private chat, group chat, settings, memories, documents
+- Separate tables for private chat, group chat, settings, documents
 - Auto-initialization on first run, automatic column migration on upgrade — no manual steps
 - Every write rewrites the whole database file (binary content such as images and stickers lives on the filesystem instead)
 - Writes are atomic: the file is written to a temp file first, then renamed over `chat.db`, so a crash mid-write can never corrupt the database
@@ -99,29 +107,6 @@ See `.env.example` for all available configuration options.
 - Share URL to share complete conversation
 - "Continue chat" from history jumps to correct session URL
 - Messages persist across page refreshes
-
-### Memory (long-term context)
-
-Set `MEMORY_ENABLED=true` to show this tab — it is off by default.
-
-- **Upload Markdown**: import `.md` files as memories; filename becomes the title, body becomes the content
-- **Only pinned memories are sent**: just the 📌 pinned ones ride along with your message, keeping context cost under control
-- Injected into **both direct and group chat**; each memory carries its last-updated date so the model can judge freshness, and the total injection is capped at 4000 characters (overflow is truncated)
-- **Auto-extraction**: after a direct-chat reply lands, the Gateway is asked once (on a throwaway connection) whether the conversation contained durable personal facts; candidates appear in a confirmation card — nothing is saved unless you click "Save & pin" (throttled to once per minute, silent on failure)
-- The UI always shows exactly what you typed — memories are only appended to the payload sent to the Gateway
-- Also supports hand-written memories, keyword search, and a 100KB per-entry limit
-- Memory cards use a responsive grid: titles truncate to one line (hover for the full text) and previews cap at 3 lines; the page itself scrolls, so the document section stays reachable no matter how many memories you have
-
-```
-Memory list
-⭐ coding-preferences.md   ← sent with the conversation
-⭐ project-background.md   ← sent with the conversation
-☆  meeting-notes.md       ← not sent
-```
-
-> Note: the Gateway (PicoClaw) also keeps its own channel-wide memory that cannot be managed
-> from this UI; the injection prompt therefore states that pinned memories are the user's
-> confirmed latest information and take precedence.
 
 ### Slash Commands
 
@@ -234,12 +219,7 @@ public/
 - `DELETE /api/sessions/:id` - Delete session
 - `POST /api/sessions/forge` - Clean session
 
-### Memories and Documents
-- `GET /api/memories` - List memories
-- `POST /api/memories` - Create memory (`pinned` optional; Markdown upload reuses this endpoint)
-- `PUT /api/memories/:id` - Update memory
-- `POST /api/memories/:id/pin` - Toggle pin (controls whether it is sent with the conversation)
-- `DELETE /api/memories/:id` - Delete memory
+### Documents
 - `GET /api/documents` - List documents
 
 ### Other

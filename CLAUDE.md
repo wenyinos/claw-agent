@@ -52,8 +52,8 @@ Gateway → { type:'message.create', payload:{ content, thought? } }
 
 **⚠️ `payload.systemPrompt` 不被 picoclaw 采纳**（已实测验证）。picoclaw 的 system prompt 取自它自己的 `~/.picoclaw/config.json`，不接受 channel 消息覆盖——代理里那段透传是前端单方面的约定。后果：
 
-- 想让模型读到额外背景（长期记忆、助手人设），**只能拼进 `content`**，那是唯一确定送达模型的字段
-- 现有两处都已这么做：私聊的置顶记忆走 `withMemory()`，群聊的助手人设在 `generateGroupReply()` 里拼成 `[你现在扮演「X」…]` 前缀。**不要"优化"回 `systemPrompt` 字段**，那等于让所有助手退回共用 Gateway 自身人设
+- 想让模型读到助手人设等额外背景，**只能拼进 `content`**，那是唯一确定送达模型的字段
+- 群聊的助手人设目前在 `generateGroupReply()` 里拼成 `[你现在扮演「X」…]` 前缀。**不要"优化"回 `systemPrompt` 字段**，那等于让所有助手退回共用 Gateway 自身人设
 
 其他：Gateway 未就绪时消息进 `pendingMessages` 队列，`open` 后补发；双向 ping/pong 保活（`WS_KEEPALIVE_INTERVAL_MS`，默认 25s，连续 6 次未响应主动断开）。
 
@@ -112,13 +112,13 @@ Gateway → { type:'message.create', payload:{ content, thought? } }
 
 `public/js/chat.js` 一个类装下全部逻辑，实例挂在 `window.app`——因为模板里大量使用内联 `onclick="app.xxx()"`，重命名方法会静默断链。
 
-5 个标签页（chat / group / console / memory / settings），`switchTab()` 做懒加载：切到哪个标签才拉哪份数据。移动端底部 tab 和桌面侧边栏共用 `data-tab` 属性。
+4 个标签页（chat / group / console / documents / settings），`switchTab()` 做懒加载：切到哪个标签才拉哪份数据。移动端底部 tab 和桌面侧边栏共用 `data-tab` 属性。
 
-服务端下发的特性开关（`GET /api/config`）控制 UI 可见性：`imageUploadEnabled`（`IMAGE_UPLOAD_ENABLED`）、`memoryEnabled`（`MEMORY_ENABLED`，默认关）。
+服务端下发的特性开关（`GET /api/config`）控制 UI 可见性：`imageUploadEnabled`（`IMAGE_UPLOAD_ENABLED`）。
 
-记忆的工作方式：`.md` 文件上传后存进 `memories` 表（文件名作标题），**只有置顶（`pinned`）的记忆**会被 `buildMemoryPrompt()` 拼成前缀注入消息正文。`loadMemories()` 顺带刷新 `pinnedMemories` 缓存，所以置顶/删除后无需额外请求。界面显示的始终是用户原话，拼接只发生在发往 Gateway 的载荷里。
+**前端不提供记忆功能**。PicoClaw 0.4 的长期记忆由网关 `/memory` 管理，本界面不展示、不注入、也不跳转。后端 `/api/memories` 和 `memories` 表可能仍然保留，但前端不再调用；不要重新添加记忆入口，除非用户明确要求。
 
-记忆页的滚动由 `.memory-container`（`overflow-y: auto`）承担，`.memory-list` 只是响应式 grid。**不要给 `.memory-list` 设固定高度或内部滚动**——它一旦自己撑满，外层就没有可滚动区域，页面会卡在顶部（2.2.2 修过这个 bug）。卡片标题单行省略、正文 3 行截断，完整标题通过 `title` 属性提供。
+文档页的滚动由 `.documents-container`（`overflow-y: auto`）承担。**不要给文档列表设固定高度或内部滚动**——它一旦自己撑满，外层就没有可滚动区域，页面会卡在顶部。
 
 ### 8. Service Worker 必须保持网络优先
 
