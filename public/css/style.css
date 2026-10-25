@@ -1230,8 +1230,8 @@ textarea {
   flex: 1;
 }
 
-/* ===== 记忆 ===== */
-.memory-container {
+/* ===== 文档 ===== */
+.documents-container {
   flex: 1;
   display: flex;
   flex-direction: column;
@@ -1241,91 +1241,8 @@ textarea {
   overflow-y: auto;
 }
 
-.memory-search {
-  flex-shrink: 0;
-}
-
-.memory-list {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
-  align-content: start;
-  gap: .75rem;
-}
-
-.memory-list > .empty-state {
-  grid-column: 1 / -1;
-}
-
-.memory-item {
-  background: var(--panel);
-  border: 1px solid var(--line-soft);
-  border-radius: var(--radius);
-  padding: .7rem;
-  transition: transform .15s, box-shadow .15s;
-}
-
-.memory-item:hover {
-  transform: translateY(-1px);
-  box-shadow: var(--shadow-md);
-}
-
-.memory-item.pinned {
-  border-color: var(--accent);
-}
-
-.memory-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  margin-bottom: .5rem;
-}
-
-.memory-title {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-weight: 600;
-  font-size: .95rem;
-}
-
-.memory-actions {
-  display: flex;
-  flex-shrink: 0;
-  gap: .25rem;
-}
-
-.memory-content {
-  display: -webkit-box;
-  overflow: hidden;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 3;
-  color: var(--muted);
-  font-size: .85rem;
-  line-height: 1.5;
-}
-
-.memory-tags {
-  display: flex;
-  flex-wrap: wrap;
-  gap: .35rem;
-  margin-top: .5rem;
-}
-
-.memory-tags:empty {
-  display: none;
-}
-
-.tag {
-  padding: .15rem .45rem;
-  background: var(--panel-soft);
-  border-radius: var(--radius-pill);
-  font-size: .7rem;
-  color: var(--muted);
-}
-
 /* ===== 文档列表 ===== */
-.memory-section {
+.documents-section {
   flex-shrink: 0;
   margin-bottom: 2rem;
 }
@@ -2109,12 +2026,6 @@ button:active:not(:disabled) {
   box-shadow: 0 0 0 3px var(--accent-soft);
 }
 
-/* 记忆项悬停效果 */
-.memory-item:hover {
-  transform: translateY(-1px);
-  box-shadow: var(--shadow-md);
-}
-
 /* 文档项悬停效果 */
 .document-item:hover {
   transform: translateY(-1px);
@@ -2205,60 +2116,7 @@ button:active:not(:disabled) {
   border-left: 3px solid var(--danger);
 }
 
-/* 自动记忆提取确认卡片 */
-.memory-suggestion {
-    position: fixed;
-    bottom: 20px;
-    right: 20px;
-    background: var(--panel);
-    border: 1px solid var(--line);
-    border-left: 3px solid var(--accent-2);
-    border-radius: var(--radius);
-    padding: 1rem;
-    box-shadow: var(--shadow-lg);
-    z-index: 1000;
-    max-width: 320px;
-    animation: slideInRight .3s ease-out;
-}
-
-.memory-suggestion-header {
-    font-weight: 600;
-    margin-bottom: .5rem;
-}
-
-.memory-suggestion-body strong {
-    display: block;
-    margin-bottom: .25rem;
-}
-
-.memory-suggestion-body p {
-    margin: 0 0 .75rem;
-    font-size: .85rem;
-    color: var(--muted);
-    word-break: break-word;
-}
-
-.memory-suggestion-actions {
-    display: flex;
-    gap: .5rem;
-}
-
-.memory-suggestion-actions button {
-    cursor: pointer;
-    border: 1px solid var(--line);
-    border-radius: var(--radius);
-    padding: .35rem .8rem;
-    background: transparent;
-    color: var(--text);
-}
-
-.memory-suggestion-actions .ms-save {
-    background: var(--accent-2);
-    border-color: var(--accent-2);
-    color: #fff;
-}
-
-/* 记忆页说明小字 */
+/* 文档页说明小字 */
 .section-note {
     margin: .25rem 0 0;
     font-size: .8rem;

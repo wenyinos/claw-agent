@@ -9,7 +9,6 @@ class ClawAgent {
   constructor() {
     // 配置
     this.gatewayUrl = null;
-    this.token = null;
     this.backend = 'zeroclaw';
     this.sessionId = this.getOrCreateSessionId();
     this.verifiedSessionId = sessionStorage.getItem('claw_verified_session') || null;
@@ -41,14 +40,12 @@ class ClawAgent {
     this.pendingGroupReplies = new Map(); // Map<thinkingMsgId, { assistant, settle, timer }>
     // 在途私聊回复所属的会话（sendMessage 时记录，回复到达时比对，防跨会话串扰）
     this.directReplySessionId = null;
-    // 自动记忆提取的节流时间戳
-    this.lastMemoryExtractAt = 0;
     // 聊天命令：在途命令响应的回调（命令经网关解析，不走 LLM 对话流）
     this.pendingCommand = null;
     // 是否有在途的普通提问（用于识别网关主动推送的消息，如心跳/定时任务结果）
     this.awaitingReply = false;
     // 本设备标识：群聊 gw_session 携带，多端开同一群聊会话时各自独立网关会话，
-    // 避免网关把一条回复广播串进另一端的占位（picoclaw 记忆本为渠道级全局共享，无隔离损失）
+    // 避免网关把一条回复广播串进另一端的占位
     this.clientId = Math.random().toString(36).slice(2, 6);
 
     // 助手配置
@@ -58,9 +55,6 @@ class ClawAgent {
 
     // 群聊会话 id（与私聊 sessionId 同构，决定消息归属哪个会话）
     this.groupSessionId = this.getOrCreateGroupSessionId();
-
-    // 置顶记忆（作为长期记忆随消息发送）
-    this.pinnedMemories = [];
 
     // 单个助手回复的最长等待时间，超时后放弃该助手继续下一个
     this.GROUP_REPLY_TIMEOUT_MS = 90000;
@@ -210,13 +204,6 @@ class ClawAgent {
       assistantFormCancel: document.getElementById('assistantFormCancel'),
       assistantFormSave: document.getElementById('assistantFormSave'),
 
-      // 记忆
-      memoryList: document.getElementById('memoryList'),
-      memorySearchInput: document.getElementById('memorySearchInput'),
-      addMemoryBtn: document.getElementById('addMemoryBtn'),
-      uploadMemoryBtn: document.getElementById('uploadMemoryBtn'),
-      memoryUploadInput: document.getElementById('memoryUploadInput'),
-
       // 设置
       userNameInput: document.getElementById('userNameInput'),
       assistantNameInput: document.getElementById('assistantNameInput'),
@@ -255,12 +242,10 @@ class ClawAgent {
       const config = await response.json();
 
       this.gatewayUrl = config.gatewayUrl;
-      this.token = config.token || '';
       this.backend = config.backend || 'zeroclaw';
       this.imageUploadEnabled = config.imageUploadEnabled !== false;
-      this.memoryEnabled = config.memoryEnabled === true;
 
-      console.log('⚙️ 配置已加载:', this.backend, 'imageUpload:', this.imageUploadEnabled, 'memory:', this.memoryEnabled);
+      console.log('⚙️ 配置已加载:', this.backend, 'imageUpload:', this.imageUploadEnabled);
 
       // 根据配置显示/隐藏功能入口
       this.updateFeatureVisibility();
@@ -268,7 +253,6 @@ class ClawAgent {
       console.error('❌ 加载配置失败:', error);
       // 使用默认配置
       this.imageUploadEnabled = true;
-      this.memoryEnabled = false;
     }
   }
 
@@ -280,16 +264,6 @@ class ClawAgent {
       this.elements.imageUploadBtn.style.display = 'none';
     }
 
-    // 记忆标签页
-    const memoryTabBtns = document.querySelectorAll('[data-tab="memory"]');
-    memoryTabBtns.forEach(btn => {
-      btn.style.display = this.memoryEnabled ? '' : 'none';
-    });
-
-    // 如果当前是记忆标签页但功能禁用，切换到私聊
-    if (!this.memoryEnabled && this.currentTab === 'memory') {
-      this.switchTab('chat');
-    }
   }
 
   // ===== 设置 =====
@@ -407,9 +381,6 @@ class ClawAgent {
     this.loadSettings();
     this.loadAssistants();
 
-    // 预载置顶记忆，首条消息也能带上长期记忆
-    this.refreshPinnedMemories();
-
     // 群聊会话写进 URL，刷新/分享后能回到同一个会话
     this.syncGroupSessionToUrl();
 
@@ -522,8 +493,7 @@ class ClawAgent {
       this.loadAssistants();
     } else if (tabName === 'console') {
       this.loadConsoleEvents();
-    } else if (tabName === 'memory') {
-      this.loadMemories();
+    } else if (tabName === 'documents') {
       this.loadDocuments();
     } else if (tabName === 'settings') {
       this.loadSettings();
@@ -936,9 +906,6 @@ class ClawAgent {
         this.sendNotification('新消息', data.content.substring(0, 100));
         // 保存到后端
         this.saveChatMessage(message);
-        // 自动记忆提取：分析本轮对话是否有值得长期记住的用户信息
-        const lastUser = [...this.messages].reverse().find(m => m.role === 'user');
-        if (lastUser) this.maybeExtractMemory(lastUser.content, data.content);
         break;
       case 'thinking':
         this.showThinking(data.content);
@@ -1719,10 +1686,9 @@ class ClawAgent {
     }
     this.renderMessages();
 
-    const memoryPrompt = this.buildMemoryPrompt();
     this.ws.send(JSON.stringify({
       type: 'message',
-      content: this.withMemory(userMessage.content || '', memoryPrompt),
+      content: userMessage.content || '',
       images: userMessage.images || [],
       context: this.getContextMessages(20)
     }));
@@ -1785,9 +1751,6 @@ class ClawAgent {
     this.directReplySessionId = this.sessionId;
     this.awaitingReply = true;
 
-    // 置顶记忆作为长期记忆，随本次发送一并带上
-    const memoryPrompt = this.buildMemoryPrompt();
-
     // 如果有草稿，发送所有草稿
     if (this.drafts.length > 0) {
       for (const draft of this.drafts) {
@@ -1797,7 +1760,7 @@ class ClawAgent {
           const context = this.getContextMessages(20);
           this.ws.send(JSON.stringify({
             type: 'message',
-            content: this.withMemory(draft, memoryPrompt),
+            content: draft,
             context: context
           }));
           // 保存到后端
@@ -1821,7 +1784,7 @@ class ClawAgent {
         const context = this.getContextMessages(20);
         this.ws.send(JSON.stringify({
           type: 'message',
-          content: this.withMemory(content || '', memoryPrompt),
+          content: content || '',
           images: images,
           context: context
         }));
@@ -2780,13 +2743,6 @@ class ClawAgent {
     URL.revokeObjectURL(url);
   }
 
-  searchMemories(keyword) {
-    const kw = keyword.trim().toLowerCase();
-    document.querySelectorAll('.memory-item').forEach(item => {
-      item.style.display = !kw || item.textContent.toLowerCase().includes(kw) ? '' : 'none';
-    });
-  }
-
   // 转发到后端白名单命令（仅受限的系统信息查询）
   async executeShellCommand(command) {
     try {
@@ -2979,390 +2935,6 @@ class ClawAgent {
       }
     } catch (error) {
       this.addConsoleEvent('error', '清理失败', error.message);
-    }
-  }
-
-  // ===== 记忆系统 =====
-  // 上传 Markdown 文件作为记忆：文件名做标题，正文做内容
-  async handleMemoryUpload(files) {
-    const list = Array.from(files).filter(f => /\.(md|markdown)$/i.test(f.name));
-    if (list.length === 0) {
-      this.showToast('error', '格式不支持', '请选择 .md 或 .markdown 文件');
-      return;
-    }
-
-    let succeeded = 0;
-    for (const file of list) {
-      try {
-        const content = await file.text();
-        if (!content.trim()) {
-          this.showToast('error', '内容为空', file.name);
-          continue;
-        }
-
-        const response = await fetch('/api/memories', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'X-Session-Id': this.verifiedSessionId
-          },
-          body: JSON.stringify({
-            title: file.name.replace(/\.(md|markdown)$/i, ''),
-            content,
-            tags: ['markdown']
-          })
-        });
-
-        const data = await response.json();
-        if (data.success) {
-          succeeded += 1;
-        } else {
-          this.showToast('error', '导入失败', `${file.name}: ${data.error || '未知错误'}`);
-        }
-      } catch (error) {
-        console.error('上传记忆失败:', error);
-        this.showToast('error', '导入失败', file.name);
-      }
-    }
-
-    if (succeeded > 0) {
-      this.showToast('success', '导入完成', `已导入 ${succeeded} 个文件，📌 置顶后才会发送给 AI`);
-      this.loadMemories();
-      this.refreshPinnedMemories();
-    }
-  }
-
-  // 缓存置顶记忆，避免每次发消息都请求接口
-  async refreshPinnedMemories() {
-    if (!this.memoryEnabled) {
-      this.pinnedMemories = [];
-      return;
-    }
-    const memories = await this.fetchMemories();
-    this.pinnedMemories = memories.filter(m => m.pinned);
-  }
-
-  // 把置顶记忆拼成前缀注入消息正文。
-  // 不能走 payload.systemPrompt：picoclaw 的 system prompt 取自它自己的 config.json，
-  // 不接受 channel 消息覆盖，content 是唯一确定会送达模型的字段。
-  // 每条带更新时间供模型判断时效；总量超限截断，防止挤占回复 token。
-  buildMemoryPrompt() {
-    if (!this.memoryEnabled || this.pinnedMemories.length === 0) return '';
-    const MAX_CHARS = 4000;
-    let total = 0;
-    let truncated = false;
-    const blocks = [];
-    for (const m of this.pinnedMemories) {
-      const date = m.updatedAt ? new Date(m.updatedAt).toLocaleDateString('zh-CN') : '未知时间';
-      const block = `## ${m.title}（更新于 ${date}）\n${m.content}`;
-      if (total + block.length > MAX_CHARS) {
-        truncated = true;
-        break;
-      }
-      blocks.push(block);
-      total += block.length;
-    }
-    if (blocks.length === 0) return '';
-    if (truncated) {
-      console.warn(`置顶记忆总量超过 ${MAX_CHARS} 字符已截断，请精简置顶记忆`);
-    }
-    const head = '[长期记忆·用户置顶的背景信息（用户确认的最新信息，优先于你既有印象），供你参考，无需复述]';
-    const tail = truncated ? '\n\n[部分记忆因过长未注入]' : '';
-    return `${head}\n\n${blocks.join('\n\n')}${tail}`;
-  }
-
-  // 记忆只拼进发给 Gateway 的正文，界面上仍显示用户原话
-  withMemory(content, memoryPrompt) {
-    return memoryPrompt ? `${memoryPrompt}\n\n---\n\n${content}` : content;
-  }
-
-  // ===== 自动记忆提取 =====
-  // 私聊回复落地后，让网关分析本轮对话是否有值得长期记住的用户信息，
-  // 命中则弹确认卡片（绝不静默入库）。任何失败都静默忽略，不影响主流程。
-  async maybeExtractMemory(userContent, assistantReply) {
-    if (!this.memoryEnabled || !userContent || !assistantReply) return;
-    const now = Date.now();
-    if (now - this.lastMemoryExtractAt < 60000) return; // 节流：60 秒最多一次
-    this.lastMemoryExtractAt = now;
-
-    try {
-      const prompt = '请分析这段对话，判断是否包含值得长期记住的用户个人信息（姓名、职业、偏好、计划、重要事实等）。'
-        + '只提取关于用户本人的稳定信息，不要提取临时性内容或对话细节。'
-        + '注意：即使对话中助手已表示会记住或已执行相关操作，用户陈述的个人信息仍应提取（本提取结果供用户核对管理）。'
-        + '若有，严格只输出 JSON 数组：[{"title":"简短标题","content":"记忆内容"}]，没有则输出 []。\n\n'
-        + `【对话】\n用户：${userContent}\n助手：${assistantReply}`;
-      const reply = await this.askGatewayOnce(prompt, 'mem');
-      const candidates = this.parseMemoryCandidates(reply);
-      if (candidates.length > 0) {
-        this.showMemorySuggestions(candidates);
-      }
-    } catch (error) {
-      console.warn('记忆提取失败（已忽略）:', error.message);
-    }
-  }
-
-  // 独立临时连接问网关一次（专用 gw_session，不占用主连接）
-  askGatewayOnce(content, gwPrefix) {
-    return new Promise((resolve, reject) => {
-      const gwSession = `${gwPrefix}-${this.clientId}`;
-      const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-      const url = `${protocol}//${window.location.host}/ws/chat` +
-        `?auth_session=${this.verifiedSessionId}&gw_session=${encodeURIComponent(gwSession)}`;
-      const ws = new WebSocket(url);
-      const timer = setTimeout(() => {
-        try { ws.close(); } catch { /* 忽略关闭异常 */ }
-        reject(new Error('提取超时'));
-      }, 60000);
-      ws.onopen = () => ws.send(JSON.stringify({ type: 'message', content, scope: 'chat' }));
-      ws.onmessage = (event) => {
-        let data;
-        try { data = JSON.parse(event.data); } catch { return; }
-        if (data.type === 'message' && typeof data.content === 'string' && data.content.length > 0) {
-          clearTimeout(timer);
-          try { ws.close(); } catch { /* 忽略关闭异常 */ }
-          resolve(data.content);
-        } else if (data.type === 'error') {
-          clearTimeout(timer);
-          try { ws.close(); } catch { /* 忽略关闭异常 */ }
-          reject(new Error(data.message || '网关错误'));
-        }
-      };
-      ws.onerror = () => {
-        clearTimeout(timer);
-        reject(new Error('连接失败'));
-      };
-    });
-  }
-
-  // 容错解析网关输出中的记忆候选 JSON 数组
-  parseMemoryCandidates(text) {
-    if (!text) return [];
-    const match = text.match(/\[[\s\S]*\]/);
-    if (!match) return [];
-    try {
-      const arr = JSON.parse(match[0]);
-      return (Array.isArray(arr) ? arr : [])
-        .filter(item => item && typeof item.title === 'string' && item.title.trim()
-          && typeof item.content === 'string' && item.content.trim())
-        .slice(0, 3);
-    } catch {
-      return [];
-    }
-  }
-
-  showMemorySuggestions(candidates) {
-    candidates.forEach((candidate, i) => {
-      setTimeout(() => this.showMemorySuggestionCard(candidate), i * 600);
-    });
-  }
-
-  // 确认卡片：用户手动决定是否入库，默认置顶（注入只认置顶记忆）
-  showMemorySuggestionCard(candidate) {
-    if (document.querySelector('.memory-suggestion')) return; // 上一张还没处理，跳过
-    const card = document.createElement('div');
-    card.className = 'memory-suggestion';
-    card.innerHTML = `
-      <div class="memory-suggestion-header">🧠 发现可记忆的信息</div>
-      <div class="memory-suggestion-body">
-        <strong>${this.escapeHtml(candidate.title)}</strong>
-        <p>${this.escapeHtml(candidate.content)}</p>
-      </div>
-      <div class="memory-suggestion-actions">
-        <button class="ms-save">保存并置顶</button>
-        <button class="ms-ignore">忽略</button>
-      </div>
-    `;
-    const remove = () => card.remove();
-    card.querySelector('.ms-ignore').addEventListener('click', remove);
-    card.querySelector('.ms-save').addEventListener('click', async () => {
-      try {
-        const response = await fetch('/api/memories', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'X-Session-Id': this.verifiedSessionId
-          },
-          body: JSON.stringify({ title: candidate.title, content: candidate.content, pinned: true })
-        });
-        const data = await response.json();
-        if (data.success) {
-          this.showToast('success', '已保存', '记忆已置顶，将在后续对话中生效');
-          this.refreshPinnedMemories();
-        } else {
-          this.showToast('error', '保存失败', data.error || '未知错误');
-        }
-      } catch (error) {
-        console.error('保存自动记忆失败:', error);
-        this.showToast('error', '保存失败', '网络异常');
-      }
-      remove();
-    });
-    document.body.appendChild(card);
-    setTimeout(remove, 30000); // 长期不处理自动消失
-  }
-
-  async loadMemories() {
-    try {
-      const response = await fetch('/api/memories', {
-        headers: { 'X-Session-Id': this.verifiedSessionId }
-      });
-      const data = await response.json();
-
-      if (data.success) {
-        this.renderMemoryList(data.memories);
-        // 复用同一次请求刷新置顶缓存，置顶/删除等操作后自动同步
-        this.pinnedMemories = data.memories.filter(m => m.pinned);
-      }
-    } catch (error) {
-      console.error('加载记忆失败:', error);
-    }
-  }
-
-  renderMemoryList(memories) {
-    const { memoryList } = this.elements;
-
-    if (memories.length === 0) {
-      memoryList.innerHTML = `
-        <div class="empty-state">
-          <div class="empty-icon">🧠</div>
-          <p>暂无记忆</p>
-        </div>
-      `;
-      return;
-    }
-
-    // 按置顶和时间排序
-    const sorted = [...memories].sort((a, b) => {
-      if (a.pinned && !b.pinned) return -1;
-      if (!a.pinned && b.pinned) return 1;
-      return new Date(b.updatedAt) - new Date(a.updatedAt);
-    });
-
-    memoryList.innerHTML = sorted.map(memory => `
-      <div class="memory-item ${memory.pinned ? 'pinned' : ''}" data-memory-id="${memory.id}">
-        <div class="memory-header">
-          <div class="memory-title" title="${this.escapeHtml(memory.title).replace(/"/g, '&quot;')}">${this.escapeHtml(memory.title)}</div>
-          <div class="memory-actions">
-            <button class="btn-icon" onclick="app.togglePinMemory('${memory.id}')" title="${memory.pinned ? '取消置顶' : '置顶'}">
-              ${memory.pinned ? '📌' : '📍'}
-            </button>
-            <button class="btn-icon" onclick="app.editMemory('${memory.id}')" title="编辑">✏️</button>
-            <button class="btn-icon" onclick="app.deleteMemory('${memory.id}')" title="删除">🗑️</button>
-          </div>
-        </div>
-        <div class="memory-content">${this.escapeHtml(memory.content).substring(0, 100)}${memory.content.length > 100 ? '...' : ''}</div>
-        <div class="memory-tags">
-          ${memory.tags.map(tag => `<span class="tag">${this.escapeHtml(tag)}</span>`).join('')}
-        </div>
-      </div>
-    `).join('');
-  }
-
-  async createMemory() {
-    const title = prompt('记忆标题:');
-    if (!title) return;
-
-    const content = prompt('记忆内容:');
-    if (!content) return;
-
-    const tagsInput = prompt('标签（用逗号分隔）:');
-    const tags = tagsInput ? tagsInput.split(',').map(t => t.trim()).filter(Boolean) : [];
-
-    try {
-      const response = await fetch('/api/memories', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-Session-Id': this.verifiedSessionId
-        },
-        body: JSON.stringify({ title, content, tags })
-      });
-
-      const data = await response.json();
-      if (data.success) {
-        this.loadMemories();
-      }
-    } catch (error) {
-      console.error('创建记忆失败:', error);
-    }
-  }
-
-  async editMemory(id) {
-    const memories = await this.fetchMemories();
-    const memory = memories.find(m => m.id === id);
-    if (!memory) return;
-
-    const title = prompt('记忆标题:', memory.title);
-    if (title === null) return;
-
-    const content = prompt('记忆内容:', memory.content);
-    if (content === null) return;
-
-    const tagsInput = prompt('标签（用逗号分隔）:', memory.tags.join(', '));
-    const tags = tagsInput ? tagsInput.split(',').map(t => t.trim()).filter(Boolean) : [];
-
-    try {
-      const response = await fetch(`/api/memories/${id}`, {
-        method: 'PUT',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-Session-Id': this.verifiedSessionId
-        },
-        body: JSON.stringify({ title, content, tags })
-      });
-
-      const data = await response.json();
-      if (data.success) {
-        this.loadMemories();
-      }
-    } catch (error) {
-      console.error('更新记忆失败:', error);
-    }
-  }
-
-  async deleteMemory(id) {
-    if (!confirm('确定要删除这条记忆吗？')) return;
-
-    try {
-      const response = await fetch(`/api/memories/${id}`, {
-        method: 'DELETE',
-        headers: { 'X-Session-Id': this.verifiedSessionId }
-      });
-
-      const data = await response.json();
-      if (data.success) {
-        this.loadMemories();
-      }
-    } catch (error) {
-      console.error('删除记忆失败:', error);
-    }
-  }
-
-  async togglePinMemory(id) {
-    try {
-      const response = await fetch(`/api/memories/${id}/pin`, {
-        method: 'POST',
-        headers: { 'X-Session-Id': this.verifiedSessionId }
-      });
-
-      const data = await response.json();
-      if (data.success) {
-        this.loadMemories();
-      }
-    } catch (error) {
-      console.error('切换置顶失败:', error);
-    }
-  }
-
-  async fetchMemories() {
-    try {
-      const response = await fetch('/api/memories', {
-        headers: { 'X-Session-Id': this.verifiedSessionId }
-      });
-      const data = await response.json();
-      return data.success ? data.memories : [];
-    } catch (error) {
-      return [];
     }
   }
 
@@ -3784,12 +3356,10 @@ class ClawAgent {
 
       // 人设必须拼进 content：picoclaw 不采纳 payload.systemPrompt，
       // 走那个字段的话所有助手都会共用 Gateway 自身的同一套人设。
-      // 置顶记忆同样注入，与私聊行为保持一致
       const persona = assistant.systemPrompt
         ? `[你现在扮演「${assistant.name}」，请严格按此设定回复]\n${assistant.systemPrompt}`
         : '';
-      const memoryPrompt = this.buildMemoryPrompt();
-      const prefix = [persona, memoryPrompt].filter(Boolean).join('\n\n---\n\n');
+      const prefix = persona;
 
       const wsMessage = {
         type: 'message',
@@ -4447,23 +4017,6 @@ class ClawAgent {
         elements.consoleInput.value = btn.dataset.cmd;
         elements.consoleInput.focus();
       });
-    });
-
-    // 记忆
-    elements.addMemoryBtn.addEventListener('click', () => {
-      this.createMemory();
-    });
-    elements.uploadMemoryBtn.addEventListener('click', () => {
-      elements.memoryUploadInput.click();
-    });
-    elements.memorySearchInput.addEventListener('input', (e) => {
-      this.searchMemories(e.target.value);
-    });
-    elements.memoryUploadInput.addEventListener('change', (e) => {
-      if (e.target.files.length > 0) {
-        this.handleMemoryUpload(e.target.files);
-      }
-      e.target.value = '';
     });
 
     // 文档
