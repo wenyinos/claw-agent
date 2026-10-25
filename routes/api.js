@@ -119,16 +119,14 @@ export function validateAccessKey() {
 // API 路由 - 获取配置
 router.get('/api/config', (req, res) => {
   log('info', '返回 Gateway 配置信息');
-  const { GATEWAY_URL, TOKEN, USE_PICOCLAW, PICOCLAW_URL, PICOCLAW_TOKEN, IMAGE_UPLOAD_ENABLED, MEMORY_ENABLED } = getConfig();
+  const { GATEWAY_URL, TOKEN, USE_PICOCLAW, PICOCLAW_URL, PICOCLAW_TOKEN, IMAGE_UPLOAD_ENABLED } = getConfig();
   const activeUrl = USE_PICOCLAW ? PICOCLAW_URL : GATEWAY_URL;
   const activeToken = USE_PICOCLAW ? PICOCLAW_TOKEN : TOKEN;
   res.json({
     gatewayUrl: activeUrl,
-    token: activeToken || null,
     hasServerToken: Boolean(activeToken),
     backend: USE_PICOCLAW ? 'picoclaw' : 'zeroclaw',
-    imageUploadEnabled: IMAGE_UPLOAD_ENABLED,
-    memoryEnabled: MEMORY_ENABLED
+    imageUploadEnabled: IMAGE_UPLOAD_ENABLED
   });
 });
 
