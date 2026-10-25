@@ -1,6 +1,6 @@
 # Repository Guidelines
 
-ZeroClaw Web Chat — lightweight web UI that does access-key auth + WebSocket proxying + message persistence. No AI logic lives here; real inference happens in an external Gateway selected by `AI_BACKEND` (`zeroclaw` | `picoclaw`). No bundler, no framework, no tests, no linter.
+Claw Agent — lightweight web UI that does access-key auth + WebSocket proxying + message persistence. No AI logic lives here; real inference happens in an external Gateway selected by `AI_BACKEND` (`zeroclaw` | `picoclaw`). No bundler, no framework, no tests, no linter.
 
 **Read `CLAUDE.md` before any non-trivial change.** It captures the load-bearing gotchas (two distinct sessionId concepts, WS dialect translation between zeroclaw/picoclaw, sql.js full-rewrite-per-write, lazy `process.env` reads, single-file `ClawAgent` class, network-first Service Worker). This file only adds contribution/operational guidance and does not repeat that architecture.
 

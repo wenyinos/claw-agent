@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## 项目概览
 
-ZeroClaw Web Chat：轻量 Web 聊天界面，本身**不含 AI 逻辑**，只做鉴权 + WebSocket 代理 + 消息持久化。真正的推理发生在外部 Gateway（zeroclaw 或 picoclaw），通过 `.env` 的 `AI_BACKEND` 切换。
+Claw Agent：轻量 Web 聊天界面，本身**不含 AI 逻辑**，只做鉴权 + WebSocket 代理 + 消息持久化。真正的推理发生在外部 Gateway（zeroclaw 或 picoclaw），通过 `.env` 的 `AI_BACKEND` 切换。
 
 无构建工具、无框架、无测试。前端是原生 ES module，后端是 Express + ws。
 

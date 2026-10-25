@@ -1,8 +1,8 @@
-# ZeroClaw Web Chat
+# Claw Agent
 
 English | [中文](./README.zh-CN.md)
 
-A lightweight web chat interface for ZeroClaw AI Gateway (Bootstrap 5 + Node.js).
+Claw Agent is a lightweight web chat interface for ZeroClaw AI Gateway (Bootstrap 5 + Node.js).
 
 ## Quick Start
 
@@ -262,8 +262,8 @@ public/
 
 1. **Clone repository**
    ```bash
-   git clone https://github.com/your-username/zeroclaw-web-chat.git
-   cd zeroclaw-web-chat
+   git clone https://github.com/wenyinos/claw-agent.git
+   cd claw-agent
    ```
 
 2. **Install dependencies**
@@ -302,8 +302,8 @@ CMD ["node", "server.js"]
 ```
 
 ```bash
-docker build -t zeroclaw-web-chat .
-docker run -p 3332:3332 -v ./data:/app/data zeroclaw-web-chat
+docker build -t claw-agent .
+docker run -p 3332:3332 -v ./data:/app/data claw-agent
 ```
 
 ### Nginx Reverse Proxy

@@ -1,8 +1,8 @@
-# ZeroClaw Web Chat
+# Claw Agent
 
 [English](./README.md)
 
-ZeroClaw AI Gateway 的轻量 Web 聊天界面（Node.js + SQLite）。
+Claw Agent 是 ZeroClaw AI Gateway 的轻量 Web 聊天界面（Node.js + SQLite）。
 
 ## 快速开始
 
@@ -255,8 +255,8 @@ public/
 
 1. **克隆仓库**
    ```bash
-   git clone https://github.com/your-username/zeroclaw-web-chat.git
-   cd zeroclaw-web-chat
+   git clone https://github.com/wenyinos/claw-agent.git
+   cd claw-agent
    ```
 
 2. **安装依赖**
@@ -295,8 +295,8 @@ CMD ["node", "server.js"]
 ```
 
 ```bash
-docker build -t zeroclaw-web-chat .
-docker run -p 3332:3332 -v ./data:/app/data zeroclaw-web-chat
+docker build -t claw-agent .
+docker run -p 3332:3332 -v ./data:/app/data claw-agent
 ```
 
 ### Nginx 反向代理
