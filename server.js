@@ -4,7 +4,6 @@ import { fileURLToPath } from 'url';
 import { dirname, join } from 'path';
 import cors from 'cors';
 import dotenv from 'dotenv';
-import fs from 'fs';
 import path from 'path';
 
 import { log, LOG_FILE } from './lib/logger.js';
@@ -124,5 +123,3 @@ process.on('uncaughtException', (err) => {
 process.on('unhandledRejection', (reason) => {
   log('error', `未处理的 Promise 拒绝: ${reason}`);
 });
-
-export { app, server };
