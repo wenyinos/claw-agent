@@ -354,4 +354,4 @@ curl --http1.1 -sv "http://127.0.0.1:42617/ws/chat?session_id=test&token=<TOKEN>
 
 ## 许可证
 
-Apache License Version 2.0
+MIT + NO CLAUDE License (MITNC-1.0)
