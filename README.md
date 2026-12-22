@@ -4,12 +4,13 @@ English | [中文](./README.zh-CN.md)
 
 Claw Agent is a lightweight web chat interface for ZeroClaw and PicoClaw AI Gateways (Bootstrap 5 + Node.js).
 
-## 2.3.0
+## 2.3.5
 
-- Removed the built-in memory tab, pinned-memory injection, and automatic memory extraction.
-- Reference documents are now a standalone **Documents** tab.
-- `/api/config` no longer returns the gateway token.
-- Existing memory records in `data/chat.db` are retained but are no longer shown or injected.
+- Removed the legacy memory backend (`/api/memories`, the `memories` table, and `MEMORY_ENABLED`).
+- Split the backend routes into per-domain modules and the frontend into a Markdown module and three CSS files.
+- Fixed favorite toggle responses, reconnect after logout, false success toasts on settings save, duplicate theme listeners, and `limit` validation.
+- Batched database writes for session forge and settings updates.
+- Cleaned up dead code and removed the old `CLAUDE.md` (merged into `AGENTS.md`).
 
 See [CHANGELOG.md](CHANGELOG.md).
 
@@ -167,14 +168,28 @@ lib/
   ws-proxy.js          # WebSocket proxy
   database.js          # SQLite database module
 routes/
-  api.js               # REST API routes
+  api.js               # REST API router wiring
+  helpers.js           # Shared config, limit parsing, session middleware
+  system.js            # /api/config, /api/verify, /api/execute
+  settings.js          # /api/settings
+  chat.js              # Private chat endpoints
+  group.js             # Group chat endpoints
+  sessions.js          # Session history, forge, database export
+  assistants.js        # Assistant management
+  stickers.js          # Sticker file I/O endpoints
+  console.js           # In-memory console events
+  documents.js         # Documents endpoints
+  stream.js            # SSE stream
 data/
   chat.db              # SQLite database (auto-created)
   stickers/            # custom sticker files (auto-created)
 public/
   index.html           # Main HTML
-  css/style.css        # Styles (warm color scheme)
-  js/chat.js           # Frontend logic
+  css/base.css         # Base styles: tokens, layout, chat UI
+  css/panels.css       # Console, documents, settings, modals, responsive
+  css/features.css     # Preview, stickers, assistant UI, animations
+  js/chat.js           # Frontend logic (ClawAgent class)
+  js/markdown.js       # Markdown renderer helpers
   sw.js                # Service Worker
   manifest.json        # PWA manifest
 ```

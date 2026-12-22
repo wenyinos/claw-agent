@@ -1,6 +1,6 @@
 {
   "name": "claw-agent",
-  "version": "2.3.0",
+  "version": "2.3.5",
   "description": "Claw Agent - Bootstrap + Node.js",
   "main": "server.js",
   "type": "module",

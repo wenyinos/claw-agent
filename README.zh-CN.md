@@ -4,12 +4,13 @@
 
 Claw Agent 是 ZeroClaw / PicoClaw AI Gateway 的轻量 Web 聊天界面（Node.js + SQLite）。
 
-## 2.3.0
+## 2.3.5
 
-- 移除内置记忆标签页、置顶记忆注入和自动记忆提取。
-- “参考文档”独立为“文档”标签页。
-- `/api/config` 不再返回 Gateway token。
-- `data/chat.db` 中已有的记忆数据保留，但不再展示或注入。
+- 移除遗留记忆后端（`/api/memories`、`memories` 表与 `MEMORY_ENABLED`）。
+- 后端路由按领域拆分，前端拆出 Markdown 模块与三份 CSS 文件。
+- 修复收藏状态响应、退出登录后重连、设置保存假成功提示、主题监听重复绑定与 `limit` 校验。
+- 会话清理与设置更新改为批量写库。
+- 清理死代码，并移除旧 `CLAUDE.md`（合并进 `AGENTS.md`）。
 
 见 [CHANGELOG.md](CHANGELOG.md)。
 
@@ -161,14 +162,28 @@ lib/
   ws-proxy.js          # WebSocket 代理
   database.js          # SQLite 数据库模块
 routes/
-  api.js               # REST API 路由
+  api.js               # REST API 路由装配
+  helpers.js           # 公共配置、limit 校验、会话中间件
+  system.js            # /api/config、/api/verify、/api/execute
+  settings.js          # /api/settings
+  chat.js              # 私聊接口
+  group.js             # 群聊接口
+  sessions.js          # 会话记录、forge 清理、数据库导出
+  assistants.js        # 助手管理
+  stickers.js          # 贴纸文件读写接口
+  console.js           # 控制台内存事件
+  documents.js         # 文档接口
+  stream.js            # SSE 实时流
 data/
   chat.db              # SQLite 数据库（自动创建）
   stickers/            # 自定义贴纸文件（自动创建）
 public/
   index.html           # 主页面
-  css/style.css        # 样式（暖色调设计）
-  js/chat.js           # 前端逻辑
+  css/base.css         # 基础样式：设计令牌、布局、聊天界面
+  css/panels.css       # 控制台、文档、设置、模态框、响应式
+  css/features.css     # 图片预览、贴纸、助手界面、动画
+  js/chat.js           # 前端逻辑（ClawAgent 类）
+  js/markdown.js       # Markdown 渲染工具
   sw.js                # Service Worker
   manifest.json        # PWA 配置
 ```
