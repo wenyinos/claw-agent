@@ -1,6 +1,8 @@
 // Claw Agent - 主应用逻辑
 // 基于 companion-app 设计重构
 
+import { renderContent, escapeHtml } from './markdown.js';
+
 // 与后端 lib/database.js 的 IMAGE_PLACEHOLDER 保持一致：
 // 聊天记录里不保存图片本体，从库里读回的历史消息只会看到这个占位符
 const IMAGE_PLACEHOLDER = '__image_omitted__';
@@ -8,11 +10,9 @@ const IMAGE_PLACEHOLDER = '__image_omitted__';
 class ClawAgent {
   constructor() {
     // 配置
-    this.gatewayUrl = null;
     this.backend = 'zeroclaw';
     this.sessionId = this.getOrCreateSessionId();
     this.verifiedSessionId = sessionStorage.getItem('claw_verified_session') || null;
-    this.accessKey = null;
 
     // WebSocket
     this.ws = null;
@@ -24,10 +24,6 @@ class ClawAgent {
 
     // 消息状态
     this.messages = [];
-    this.pendingContent = '';
-    this.pendingThinking = '';
-    this.streamingContent = '';
-    this.streamingThinking = '';
     this.drafts = this.loadDrafts();
 
     // 当前标签页
@@ -119,12 +115,10 @@ class ClawAgent {
       loadingScreen: document.getElementById('loadingScreen'),
 
       // 侧边栏
-      sidebar: document.getElementById('sidebar'),
       navBtns: document.querySelectorAll('.nav-btn'),
       logoutBtn: document.getElementById('logoutBtn'),
 
       // 移动端标签
-      mobileTabs: document.getElementById('mobileTabs'),
       mobileTabBtns: document.querySelectorAll('.mobile-tab'),
 
       // 标签面板
@@ -241,7 +235,6 @@ class ClawAgent {
       const response = await fetch('/api/config');
       const config = await response.json();
 
-      this.gatewayUrl = config.gatewayUrl;
       this.backend = config.backend || 'zeroclaw';
       this.imageUploadEnabled = config.imageUploadEnabled !== false;
 
@@ -329,28 +322,39 @@ class ClawAgent {
         body: JSON.stringify(settings)
       });
 
-      const data = await response.json();
-      if (data.success) {
-        console.log('✅ 设置已保存');
-
-        // 更新用户头像
-        const initial = (settings.userName || 'W')[0].toUpperCase();
-        document.querySelector('.user-avatar').textContent = initial;
-
-        // 更新用户名显示
-        const userNameEl = document.querySelector('.user-name');
-        if (userNameEl) {
-          userNameEl.textContent = settings.userName || 'Wenyin';
-        }
-
-        // 保存当前设置到实例变量
-        this.currentSettings = settings;
-
-        // 应用主题
-        this.setTheme(settings.theme);
+      if (response.status === 401) {
+        console.warn('Session 已过期，重新登录');
+        this.logout();
+        return false;
       }
+
+      const data = await response.json();
+      if (!response.ok || !data.success) {
+        throw new Error(data.error || '保存失败');
+      }
+
+      console.log('✅ 设置已保存');
+
+      // 更新用户头像
+      const initial = (settings.userName || 'W')[0].toUpperCase();
+      document.querySelector('.user-avatar').textContent = initial;
+
+      // 更新用户名显示
+      const userNameEl = document.querySelector('.user-name');
+      if (userNameEl) {
+        userNameEl.textContent = settings.userName || 'Wenyin';
+      }
+
+      // 保存当前设置到实例变量
+      this.currentSettings = settings;
+
+      // 应用主题
+      this.setTheme(settings.theme);
+      return true;
     } catch (error) {
       console.error('保存设置失败:', error);
+      this.showToast('error', '保存失败', error.message || '设置保存失败');
+      return false;
     }
   }
 
@@ -426,7 +430,6 @@ class ClawAgent {
       const data = await response.json();
 
       if (data.success) {
-        this.accessKey = key;
         this.verifiedSessionId = data.sessionId;
         sessionStorage.setItem('claw_verified_session', data.sessionId);
 
@@ -463,6 +466,7 @@ class ClawAgent {
     sessionStorage.removeItem('claw_verified_session');
     this.verifiedSessionId = null;
     this.disconnectWebSocket();
+    this.disconnectSSE();
     this.showAuth();
   }
 
@@ -542,6 +546,7 @@ class ClawAgent {
 
   // ===== WebSocket =====
   connectWebSocket() {
+    this.manualDisconnect = false;
     if (this.ws && this.ws.readyState === WebSocket.OPEN) {
       return;
     }
@@ -634,27 +639,9 @@ class ClawAgent {
       this.loadChatHistory();
     });
 
-    this.eventSource.addEventListener('message', (e) => {
-      const message = JSON.parse(e.data);
-      // 避免重复消息
-      if (!this.messages.find(m => m.id === message.id)) {
-        this.addMessage(message.role, message.content, message);
-      }
-    });
-
     this.eventSource.addEventListener('settings', (e) => {
       const settings = JSON.parse(e.data);
       this.applySettings(settings);
-    });
-
-    this.eventSource.addEventListener('console', (e) => {
-      const event = JSON.parse(e.data);
-      this.appendConsoleEvent(event);
-    });
-
-    this.eventSource.addEventListener('stickers', (e) => {
-      const stickers = JSON.parse(e.data);
-      this.renderStickerGrid(stickers);
     });
 
     this.eventSource.addEventListener('ping', () => {
@@ -746,28 +733,6 @@ class ClawAgent {
     } catch (error) {
       console.warn('发送通知失败:', error);
     }
-  }
-
-  appendConsoleEvent(event) {
-    const { consoleEvents } = this.elements;
-    const time = new Date(event.timestamp).toLocaleTimeString('zh-CN', {
-      hour: '2-digit',
-      minute: '2-digit',
-      second: '2-digit'
-    });
-
-    const html = `
-      <div class="console-event ${event.type}">
-        <div class="event-header">
-          <span class="event-type">${event.title}</span>
-          <span class="event-time">${time}</span>
-        </div>
-        <div class="event-body">${this.escapeHtml(event.body)}</div>
-      </div>
-    `;
-
-    consoleEvents.insertAdjacentHTML('beforeend', html);
-    consoleEvents.scrollTop = consoleEvents.scrollHeight;
   }
 
   scheduleReconnect() {
@@ -907,9 +872,6 @@ class ClawAgent {
         // 保存到后端
         this.saveChatMessage(message);
         break;
-      case 'thinking':
-        this.showThinking(data.content);
-        break;
       case 'typing.start':
         this.showTyping();
         break;
@@ -954,7 +916,7 @@ class ClawAgent {
     message.content = content;
     const el = document.querySelector(`[data-message-id="${message.id}"] .bubble-text`)
       || document.querySelector(`[data-message-id="${message.id}"] .bubble`);
-    if (el) el.innerHTML = this.renderContent(content);
+    if (el) el.innerHTML = renderContent(content);
     this.updateChatMessageInDb(message.id, content, message.thinking || '');
   }
 
@@ -1061,9 +1023,9 @@ class ClawAgent {
     }
     this.commandMenuState = { items: matched, index: 0 };
     menu.innerHTML = matched.map((c, i) => `
-      <div class="mention-item ${i === 0 ? 'active' : ''}" data-cmd="${this.escapeHtml(c.cmd)}">
-        <span class="mention-name">${this.escapeHtml(c.cmd)}</span>
-        <span class="mention-desc">${this.escapeHtml(c.desc)}</span>
+      <div class="mention-item ${i === 0 ? 'active' : ''}" data-cmd="${escapeHtml(c.cmd)}">
+        <span class="mention-name">${escapeHtml(c.cmd)}</span>
+        <span class="mention-desc">${escapeHtml(c.desc)}</span>
       </div>
     `).join('');
     menu.querySelectorAll('.mention-item').forEach((el, i) => {
@@ -1139,7 +1101,7 @@ class ClawAgent {
       if (msgEl) {
         const bubble = msgEl.querySelector('.bubble');
         if (bubble) {
-          bubble.innerHTML = this.renderContent(data.content);
+          bubble.innerHTML = renderContent(data.content);
           if (data.thinking) {
             const thinkingEl = document.createElement('div');
             thinkingEl.className = 'thinking-block';
@@ -1187,12 +1149,8 @@ class ClawAgent {
     };
 
     this.messages.push(message);
-    this.renderMessage(message, Boolean(options.typewriter));
+    this.renderMessage(message);
     this.scrollToBottom();
-
-    if (options.typewriter) {
-      this.typewriter(message.id, content);
-    }
 
     return message;
   }
@@ -1247,7 +1205,7 @@ class ClawAgent {
     }).join('');
   }
 
-  renderMessage(message, blank = false) {
+  renderMessage(message) {
     const { role, content, timestamp, thinking, images } = message;
     const isMe = role === 'user';
 
@@ -1272,11 +1230,11 @@ class ClawAgent {
     `;
 
     if (thinking) {
-      html += `<div class="thinking-block">${this.escapeHtml(thinking)}</div>`;
+      html += `<div class="thinking-block">${escapeHtml(thinking)}</div>`;
     }
 
     html += `<div class="bubble">`;
-    html += `<div class="bubble-text">${blank ? '' : this.renderContent(content)}</div>`;
+    html += `<div class="bubble-text">${renderContent(content)}</div>`;
     html += this.renderMessageImages(images);
 
     html += `
@@ -1301,265 +1259,13 @@ class ClawAgent {
       <div class="message-row" data-message-id="${message.id}">
         <div class="msg-col" style="max-width: 100%; align-items: center;">
           <div class="bubble" style="background: var(--panel-soft); font-size: .85rem; text-align: center;">
-            ${this.escapeHtml(message.content)}
+            ${escapeHtml(message.content)}
           </div>
         </div>
       </div>
     `;
 
     this.elements.messagesWrapper.insertAdjacentHTML('beforeend', html);
-  }
-
-  // Markdown 渲染入口：整体转义一次，后续解析都在转义文本上进行，
-  // 因此拼接自产标签是安全的，无需再对片段做二次转义。
-  renderContent(content) {
-    return this.renderBlocks(this.escapeHtml(String(content ?? '')).split('\n'));
-  }
-
-  // 块级解析：标题、围栏代码块、引用、列表、表格、分隔线、段落
-  renderBlocks(lines) {
-    const out = [];
-    let i = 0;
-
-    while (i < lines.length) {
-      const line = lines[i];
-
-      // 空行只作块分隔
-      if (!line.trim()) {
-        i++;
-        continue;
-      }
-
-      // 围栏代码块；未闭合时也按代码块收尾，兼容逐字渲染的中间态
-      const fence = line.match(/^\s*```+\s*([\w+#.-]*)\s*$/);
-      if (fence) {
-        const lang = fence[1];
-        const code = [];
-        i++;
-        while (i < lines.length && !/^\s*```+\s*$/.test(lines[i])) {
-          code.push(lines[i]);
-          i++;
-        }
-        if (i < lines.length) i++;
-        out.push(`<pre${lang ? ` data-lang="${lang}"` : ''}><code>${code.join('\n')}</code></pre>`);
-        continue;
-      }
-
-      // 标题
-      const heading = line.match(/^(#{1,6})\s+(.+?)\s*#*\s*$/);
-      if (heading) {
-        const level = heading[1].length;
-        out.push(`<h${level}>${this.renderInline(heading[2])}</h${level}>`);
-        i++;
-        continue;
-      }
-
-      // 分隔线
-      if (/^\s*([-*_])\s*(\1\s*){2,}$/.test(line)) {
-        out.push('<hr>');
-        i++;
-        continue;
-      }
-
-      // 引用：连续的 &gt; 行整体递归（> 在转义后写作 &gt;）
-      if (/^\s*&gt;/.test(line)) {
-        const inner = [];
-        while (i < lines.length && /^\s*&gt;/.test(lines[i])) {
-          inner.push(lines[i].replace(/^\s*&gt;\s?/, ''));
-          i++;
-        }
-        out.push(`<blockquote>${this.renderBlocks(inner)}</blockquote>`);
-        continue;
-      }
-
-      // 表格：表头行 + 分隔行
-      if (line.includes('|') && i + 1 < lines.length && /^\s*\|?[\s:|-]*-[\s:|-]*\|?\s*$/.test(lines[i + 1])) {
-        const [html, next] = this.renderTable(lines, i);
-        out.push(html);
-        i = next;
-        continue;
-      }
-
-      // 列表
-      if (/^\s*([-*+]|\d+[.)])\s+/.test(line)) {
-        const [html, next] = this.renderList(lines, i);
-        out.push(html);
-        i = next;
-        continue;
-      }
-
-      // 段落：吃到空行或下一个块起点；段内换行保留为 <br>
-      const para = [];
-      while (i < lines.length && lines[i].trim() && !this.isBlockStart(lines, i)) {
-        para.push(lines[i]);
-        i++;
-      }
-      if (!para.length) {
-        // 兜底，避免任何情况下不推进游标
-        para.push(lines[i]);
-        i++;
-      }
-      out.push(`<p>${para.map(l => this.renderInline(l)).join('<br>')}</p>`);
-    }
-
-    return out.join('');
-  }
-
-  // 段落中途遇到这些行时收尾，交由下一轮块级分支处理；
-  // 表格需要前瞻下一行是否为分隔行
-  isBlockStart(lines, i) {
-    const line = lines[i];
-    return /^\s*```/.test(line)
-      || /^#{1,6}\s+/.test(line)
-      || /^\s*([-*_])\s*(\1\s*){2,}$/.test(line)
-      || /^\s*&gt;/.test(line)
-      || /^\s*([-*+]|\d+[.)])\s+/.test(line)
-      || (line.includes('|') && i + 1 < lines.length && /^\s*\|?[\s:|-]*-[\s:|-]*\|?\s*$/.test(lines[i + 1]));
-  }
-
-  renderTable(lines, start) {
-    const split = (line) => line.trim().replace(/^\||\|$/g, '').split('|').map(c => c.trim());
-    const head = split(lines[start]);
-    const align = split(lines[start + 1]).map(c => {
-      const left = c.startsWith(':');
-      const right = c.endsWith(':');
-      if (left && right) return 'center';
-      if (right) return 'right';
-      if (left) return 'left';
-      return '';
-    });
-    const attr = (n) => (align[n] ? ` style="text-align:${align[n]}"` : '');
-
-    let i = start + 2;
-    const rows = [];
-    while (i < lines.length && lines[i].trim() && lines[i].includes('|')) {
-      rows.push(split(lines[i]));
-      i++;
-    }
-
-    const th = head.map((c, n) => `<th${attr(n)}>${this.renderInline(c)}</th>`).join('');
-    const tbody = rows
-      .map(r => `<tr>${r.map((c, n) => `<td${attr(n)}>${this.renderInline(c)}</td>`).join('')}</tr>`)
-      .join('');
-
-    return [`<table><thead><tr>${th}</tr></thead><tbody>${tbody}</tbody></table>`, i];
-  }
-
-  renderList(lines, start) {
-    const items = [];
-    let i = start;
-
-    while (i < lines.length) {
-      const m = lines[i].match(/^([ \t]*)([-*+]|\d+[.)])\s+(.*)$/);
-      if (!m) {
-        // 缩进的非空行是上一项的续行
-        if (items.length && lines[i].trim() && /^\s{2,}/.test(lines[i])) {
-          items[items.length - 1].text.push(lines[i].trim());
-          i++;
-          continue;
-        }
-        break;
-      }
-      const item = {
-        indent: m[1].replace(/\t/g, '    ').length,
-        ordered: /\d/.test(m[2]),
-        text: [m[3]]
-      };
-      const prev = items[items.length - 1];
-      // 同层标记类型变化视为新列表，交由下一轮块级解析重新开表
-      if (prev && prev.ordered !== item.ordered && item.indent === prev.indent) break;
-
-      items.push(item);
-      i++;
-    }
-
-    return [this.buildList(items, 0, items[0].indent)[0], i];
-  }
-
-  // 按缩进递归成嵌套列表，返回 [html, 下一个未消费项的下标]
-  buildList(items, start, indent) {
-    const ordered = items[start].ordered;
-    const tag = ordered ? 'ol' : 'ul';
-    let html = `<${tag}>`;
-    let i = start;
-
-    while (i < items.length && items[i].indent >= indent) {
-      const item = items[i];
-      i++;
-
-      let body = item.text.map(t => this.renderInline(t)).join('<br>');
-      let cls = '';
-
-      // 任务列表：- [ ] / - [x]
-      if (!ordered) {
-        const task = body.match(/^\[([ xX])\]\s?/);
-        if (task) {
-          body = `<input type="checkbox" disabled${task[1].toLowerCase() === 'x' ? ' checked' : ''}> ${body.slice(task[0].length)}`;
-          cls = ' class="task-item"';
-        }
-      }
-
-      html += `<li${cls}>${body}`;
-      if (i < items.length && items[i].indent > indent) {
-        const [sub, next] = this.buildList(items, i, items[i].indent);
-        html += sub;
-        i = next;
-      }
-      html += '</li>';
-    }
-
-    return [`${html}</${tag}>`, i];
-  }
-
-  renderInline(text) {
-    // 代码与链接先生成标签并抽成占位：代码内容保持字面量，
-    // 链接属性也不会被强调规则二次处理（如 _blank 被当成斜体）
-    const snippets = [];
-    const hold = (html) => {
-      snippets.push(html);
-      return `\u0000${snippets.length - 1}\u0000`;
-    };
-    const link = (label, url) =>
-      hold(`<a href="${this.safeUrl(url)}" target="_blank" rel="noopener noreferrer">${this.applyEmphasis(label)}</a>`);
-
-    let out = text.replace(/`([^`]+)`/g, (match, code) => hold(`<code>${code}</code>`));
-
-    // 图片降级为链接：正文里的外链图片会发起第三方请求，不主动渲染
-    out = out.replace(/!\[([^\]]*)\]\(([^)\s]+)\)/g, (match, alt, url) => link(alt || url, url));
-    out = out.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (match, label, url) => link(label, url));
-    out = this.applyEmphasis(out);
-
-    return out
-      .replace(/\u0000(\d+)\u0000/g, (match, n) => snippets[n])
-      .replace(/\u0000/g, '');
-  }
-
-  applyEmphasis(text) {
-    return text
-      .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
-      .replace(/__([^_]+)__/g, '<strong>$1</strong>')
-      .replace(/~~([^~]+)~~/g, '<del>$1</del>')
-      .replace(/(^|[^*])\*([^*\s][^*]*?)\*/g, '$1<em>$2</em>')
-      .replace(/(^|[^\w_])_([^_\s][^_]*?)_/g, '$1<em>$2</em>');
-  }
-
-  // 只放行 http/https/mailto/tel 与站内相对地址，挡住 javascript: 之类的伪协议。
-  // 转义不处理引号，属性值内的引号必须自行编码，否则能脱离 href 属性。
-  safeUrl(url) {
-    const trimmed = url.trim();
-    if (!/^(https?:|mailto:|tel:|\/|#)/i.test(trimmed)) return '#';
-    return trimmed.replace(/"/g, '&quot;').replace(/'/g, '&#39;');
-  }
-
-  escapeHtml(text) {
-    const div = document.createElement('div');
-    div.textContent = text;
-    return div.innerHTML;
-  }
-
-  showThinking(content) {
-    this.pendingThinking = content;
-    // 可以在这里添加思考动画
   }
 
   showTyping() {
@@ -1587,44 +1293,7 @@ class ClawAgent {
     if (indicator) indicator.remove();
   }
 
-  // 逐字渲染已收到的完整回复，减少长文本的突兀感
-  typewriter(messageId, text) {
-    this.stopTypewriter();
-    const target = document.querySelector(`[data-message-id="${messageId}"] .bubble-text`);
-    if (!target) return;
-
-    // 步长随文本长度放大，保证整体约 2 秒内完成
-    const step = Math.max(1, Math.ceil(text.length / 80));
-    let cursor = 0;
-
-    const tick = () => {
-      // 会话被切换/清空时目标已脱离文档，直接停止
-      if (!target.isConnected) {
-        this.typewriterTimer = null;
-        return;
-      }
-      cursor = Math.min(cursor + step, text.length);
-      target.innerHTML = this.renderContent(text.slice(0, cursor));
-      this.scrollToBottom();
-
-      if (cursor < text.length) {
-        this.typewriterTimer = setTimeout(tick, 25);
-      } else {
-        this.typewriterTimer = null;
-      }
-    };
-
-    tick();
-  }
-
-  stopTypewriter() {
-    if (this.typewriterTimer) {
-      clearTimeout(this.typewriterTimer);
-      this.typewriterTimer = null;
-    }
-  }
-
-  // 等待回复/逐字渲染期间，发送按钮切换为停止
+  // 等待回复期间，发送按钮切换为停止
   setBusy(busy) {
     this.isBusy = busy;
     const btn = this.elements.sendBtn;
@@ -1634,11 +1303,9 @@ class ClawAgent {
     btn.innerHTML = `<span class="send-icon">${busy ? '■' : '↑'}</span>`;
   }
 
-  // 停止逐字动画并立即显示已收到的完整内容。
+  // 停止生成并立即显示已收到的完整内容。
   // 同时通知 Gateway 中止生成（/stop 为网关侧命令），避免服务端继续消耗 token。
   stopGenerating() {
-    this.stopTypewriter();
-
     // 服务端中止：网关解析 /stop 后停止当前任务，响应静默丢弃
     if (this.isConnected && !this.pendingCommand) {
       this.sendCommand('/stop').catch(() => { /* 停止失败不影响本地收尾 */ });
@@ -1649,7 +1316,7 @@ class ClawAgent {
     if (last && last.role === 'assistant') {
       const target = document.querySelector(`[data-message-id="${last.id}"] .bubble-text`);
       if (target) {
-        target.innerHTML = this.renderContent(last.content || '');
+        target.innerHTML = renderContent(last.content || '');
       }
     }
 
@@ -1940,7 +1607,7 @@ class ClawAgent {
     area.style.display = 'flex';
     area.innerHTML = this.drafts.map((draft, i) => `
       <div class="draft-bubble">
-        <span class="draft-text">${this.escapeHtml(draft)}</span>
+        <span class="draft-text">${escapeHtml(draft)}</span>
         <button class="draft-delete" onclick="app.removeDraft(${i})">×</button>
       </div>
     `).join('');
@@ -2399,14 +2066,12 @@ class ClawAgent {
     let sessionId = urlParams.get('session');
 
     if (sessionId) {
-      // 从 URL 获取的 sessionId，保存到当前会话
-      this.sessionIdFromUrl = true;
+      // 从 URL 获取的 sessionId
       return sessionId;
     }
 
     // 生成新的 sessionId
     sessionId = `session-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
-    this.sessionIdFromUrl = false;
 
     // 更新 URL（不刷新页面）
     const newUrl = `${window.location.pathname}?session=${sessionId}`;
@@ -2585,7 +2250,6 @@ class ClawAgent {
 
     // 生成新的 sessionId 并更新 URL
     this.sessionId = `session-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
-    this.sessionIdFromUrl = false;
 
     const newUrl = `${window.location.pathname}?session=${this.sessionId}`;
     window.history.replaceState({}, '', newUrl);
@@ -2718,7 +2382,7 @@ class ClawAgent {
           <span class="history-msg-role">${role}</span>
           <span class="history-msg-time">${time}</span>
         </div>
-        <div class="history-msg-body bubble">${this.renderContent(content)}</div>
+        <div class="history-msg-body bubble">${renderContent(content)}</div>
       </div>
     `;
   }
@@ -2830,7 +2494,7 @@ class ClawAgent {
           <span class="event-type">${title}</span>
           <span class="event-time">${time}</span>
         </div>
-        <div class="event-body">${this.escapeHtml(body)}</div>
+        <div class="event-body">${escapeHtml(body)}</div>
       </div>
     `;
 
@@ -2892,7 +2556,7 @@ class ClawAgent {
             <span class="event-type">${event.title}</span>
             <span class="event-time">${time}</span>
           </div>
-          <div class="event-body">${this.escapeHtml(event.body)}</div>
+          <div class="event-body">${escapeHtml(event.body)}</div>
         </div>
       `;
     }).join('');
@@ -2967,8 +2631,8 @@ class ClawAgent {
       <div class="assistant-chip ${assistant.id === this.currentAssistant?.id ? 'active' : ''}"
            data-assistant-id="${assistant.id}"
            onclick="app.selectAssistant('${assistant.id}')">
-        <span class="assistant-avatar">${this.escapeHtml(assistant.avatar || '🤖')}</span>
-        <span class="assistant-name">${this.escapeHtml(assistant.name)}</span>
+        <span class="assistant-avatar">${escapeHtml(assistant.avatar || '🤖')}</span>
+        <span class="assistant-name">${escapeHtml(assistant.name)}</span>
       </div>
     `).join('');
   }
@@ -2997,12 +2661,12 @@ class ClawAgent {
     list.innerHTML = this.assistants.map(assistant => `
       <div class="assistant-settings-item" data-assistant-id="${assistant.id}">
         <div class="assistant-settings-header">
-          <div class="assistant-settings-avatar">${this.escapeHtml(assistant.avatar || '🤖')}</div>
+          <div class="assistant-settings-avatar">${escapeHtml(assistant.avatar || '🤖')}</div>
           <div class="assistant-settings-info">
-            <div class="assistant-settings-name">${this.escapeHtml(assistant.name)}</div>
+            <div class="assistant-settings-name">${escapeHtml(assistant.name)}</div>
             <div class="assistant-settings-triggers">${
               (assistant.triggers || []).length
-                ? assistant.triggers.map(t => this.escapeHtml(t)).join(' ')
+                ? assistant.triggers.map(t => escapeHtml(t)).join(' ')
                 : '未设置触发词'
             }</div>
           </div>
@@ -3011,7 +2675,7 @@ class ClawAgent {
             ${!assistant.isDefault ? `<button class="btn-icon" onclick="app.deleteAssistant('${assistant.id}')" title="删除">🗑️</button>` : ''}
           </div>
         </div>
-        <div class="assistant-settings-prompt">${this.escapeHtml(assistant.systemPrompt || '')}</div>
+        <div class="assistant-settings-prompt">${escapeHtml(assistant.systemPrompt || '')}</div>
       </div>
     `).join('');
   }
@@ -3157,31 +2821,6 @@ class ClawAgent {
     return this.assistants.find(a => a.id === id);
   }
 
-  getAssistantByTrigger(content) {
-    const text = content.toLowerCase();
-    for (const assistant of this.assistants) {
-      if (assistant.triggers && assistant.triggers.some(t => text.includes(t.toLowerCase()))) {
-        return assistant;
-      }
-    }
-    return null;
-  }
-
-  selectAssistantForReply(content) {
-    // 1. 检查 @提及
-    const mentioned = this.getAssistantByTrigger(content);
-    if (mentioned) return mentioned;
-
-    // 2. 检查是否 @所有人 或 @默认助手
-    if (content.includes('@all') || content.includes('@所有人')) {
-      return this.currentAssistant;
-    }
-
-    // 3. 随机选择一个助手
-    const randomIndex = Math.floor(Math.random() * this.assistants.length);
-    return this.assistants[randomIndex];
-  }
-
   async sendGroupMessage(content, images = []) {
     if (!content && images.length === 0) return;
 
@@ -3263,7 +2902,7 @@ class ClawAgent {
     menu.innerHTML = this.assistants.map(assistant => `
       <div class="mention-item" onclick="app.insertMention('${assistant.name}')">
         <span class="mention-avatar">${assistant.avatar}</span>
-        <span class="mention-name">${this.escapeHtml(assistant.name)}</span>
+        <span class="mention-name">${escapeHtml(assistant.name)}</span>
       </div>
     `).join('');
 
@@ -3418,7 +3057,7 @@ class ClawAgent {
     if (msgEl) {
       const bubble = msgEl.querySelector('.bubble');
       if (bubble) {
-        bubble.innerHTML = this.renderContent(message.content);
+        bubble.innerHTML = renderContent(message.content);
       }
     }
   }
@@ -3438,15 +3077,15 @@ class ClawAgent {
       <div class="message-row ${isAssistant ? '' : 'me'}" data-message-id="${message.id}" style="--assistant-color: ${color}">
         <div class="avatar" style="background: ${isAssistant ? color + '20' : 'var(--panel-soft)'}; color: ${color}">${avatar}</div>
         <div class="msg-col">
-          <span class="msg-sender" style="color: ${color}">${this.escapeHtml(senderName)}</span>
+          <span class="msg-sender" style="color: ${color}">${escapeHtml(senderName)}</span>
     `;
 
     if (message.thinking) {
-      html += `<div class="thinking-block">${this.escapeHtml(message.thinking)}</div>`;
+      html += `<div class="thinking-block">${escapeHtml(message.thinking)}</div>`;
     }
 
     html += `<div class="bubble" style="${isAssistant ? 'border-left: 3px solid ' + color : ''}">`;
-    html += this.renderContent(message.content);
+    html += renderContent(message.content);
     html += this.renderMessageImages(message.images);
 
     html += `
@@ -3613,12 +3252,12 @@ class ClawAgent {
       if (data.success) {
         const message = this.groupMessages.find(m => m.id === messageId);
         if (message) {
-          message.favorite = data.message.favorite;
+          message.favorite = data.favorite;
           // 更新 UI
           const btn = document.querySelector(`[data-message-id="${messageId}"] [data-favorite]`);
           if (btn) {
-            btn.dataset.favorite = data.message.favorite ? 'true' : 'false';
-            btn.textContent = data.message.favorite ? '⭐' : '☆';
+            btn.dataset.favorite = data.favorite ? 'true' : 'false';
+            btn.textContent = data.favorite ? '⭐' : '☆';
           }
         }
       }
@@ -3659,7 +3298,7 @@ class ClawAgent {
     documentList.innerHTML = documents.map(doc => `
       <div class="document-item" data-document-id="${doc.id}">
         <div class="document-header">
-          <div class="document-title">${this.escapeHtml(doc.title)}</div>
+          <div class="document-title">${escapeHtml(doc.title)}</div>
           <div class="document-actions">
             <button class="btn-icon" onclick="app.viewDocument('${doc.id}')" title="查看">👁️</button>
             <button class="btn-icon" onclick="app.deleteDocument('${doc.id}')" title="删除">🗑️</button>
@@ -4025,9 +3664,6 @@ class ClawAgent {
     });
 
     // 设置
-    elements.themeSelect.addEventListener('change', (e) => {
-      this.setTheme(e.target.value);
-    });
     elements.notificationsToggle.addEventListener('change', async (e) => {
       if (e.target.checked) {
         const granted = await this.requestNotificationPermission();
@@ -4039,9 +3675,9 @@ class ClawAgent {
       }
     });
     if (elements.saveSettingsBtn) {
-      elements.saveSettingsBtn.addEventListener('click', () => {
-        this.saveSettings();
-        this.showToast('success', '已保存', '设置已保存成功');
+      elements.saveSettingsBtn.addEventListener('click', async () => {
+        const ok = await this.saveSettings();
+        if (ok) this.showToast('success', '已保存', '设置已保存成功');
       });
     }
 

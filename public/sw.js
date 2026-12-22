@@ -1,12 +1,15 @@
 // Claw Agent - Service Worker
 // PWA 支持，缓存静态资源
 
-const CACHE_NAME = 'claw-agent-v2';
+const CACHE_NAME = 'claw-agent-v3';
 const STATIC_ASSETS = [
   '/',
   '/index.html',
-  '/css/style.css',
+  '/css/base.css',
+  '/css/panels.css',
+  '/css/features.css',
   '/js/chat.js',
+  '/js/markdown.js',
   '/manifest.json'
 ];
 
@@ -69,39 +72,6 @@ self.addEventListener('fetch', (event) => {
               return caches.match('/index.html');
             }
           });
-      })
-  );
-});
-
-// 推送通知事件
-self.addEventListener('push', (event) => {
-  const data = event.data?.json() || {};
-  const title = data.title || 'Claw Agent';
-  const options = {
-    body: data.body || '收到新消息',
-    icon: '/favicon/apple-touch-icon.png',
-    badge: '/favicon/favicon-32x32.png',
-    data: data.url || '/'
-  };
-
-  event.waitUntil(self.registration.showNotification(title, options));
-});
-
-// 通知点击事件
-self.addEventListener('notificationclick', (event) => {
-  event.notification.close();
-
-  event.waitUntil(
-    clients.matchAll({ type: 'window', includeUncontrolled: true })
-      .then(clientList => {
-        // 如果已有窗口，聚焦它
-        for (const client of clientList) {
-          if (client.url.includes(self.location.origin) && 'focus' in client) {
-            return client.focus();
-          }
-        }
-        // 否则打开新窗口
-        return clients.openWindow(event.notification.data);
       })
   );
 });
